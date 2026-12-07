@@ -1,0 +1,112 @@
+{
+  "generated_at": "2026-11-24T05:45:08.174914+00:00",
+  "passed": 21,
+  "total": 21,
+  "results": [
+    {
+      "scenario": "S1 Topologia: 4 regiões × 2 nós online",
+      "passed": true,
+      "detail": "líderes={'EU': 'node-eu-2', 'AM': 'node-am-1', 'AF': 'node-af-2', 'AS': 'node-as-1'}"
+    },
+    {
+      "scenario": "S2 Pagamento local EU→EU (ACID)",
+      "passed": true,
+      "detail": "TX-20261124054449-26DCDB"
+    },
+    {
+      "scenario": "S3 2PC EU(EUR)→AF(MZN) com conversão",
+      "passed": true,
+      "detail": "débito €50.00 → crédito MT 3,472.83 @ 69.45652174; legado=ACK (xml)"
+    },
+    {
+      "scenario": "S3b 2PC AM(USD)→AS(CNY) pagamento (legado via JSON)",
+      "passed": true,
+      "detail": "¥144.00 legado=ACK/json"
+    },
+    {
+      "scenario": "S4 Idempotência: 8 pedidos simultâneos com a mesma chave → 1 só movimento",
+      "passed": true,
+      "detail": "txids distintos=1, duplicados sinalizados=7"
+    },
+    {
+      "scenario": "S5 Saldo insuficiente → ABORTED sem alterar saldos",
+      "passed": true,
+      "detail": "saldo disponível insuficiente"
+    },
+    {
+      "scenario": "S6a SHA-256 adulterado é recusado (422)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "scenario": "S6b JWT inválido recusado pelo coordenador (401)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "scenario": "S6c Perfil auditor não pode movimentar (403)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "scenario": "S6d Nó valida o JWT por si (401 sem token) sobre TLS",
+      "passed": true,
+      "detail": "https://127.0.0.1:8101"
+    },
+    {
+      "scenario": "S7a Failover automático sem intervenção",
+      "passed": true,
+      "detail": "líder agora=node-eu-1 (época 3); node-eu-2=stopped"
+    },
+    {
+      "scenario": "S7b Pagamentos continuaram durante a queda (nenhum pedido perdido)",
+      "passed": true,
+      "detail": "pedidos=32, estados finais={'COMMITTED': 32}"
+    },
+    {
+      "scenario": "Consistência (após queda do líder)",
+      "passed": true,
+      "detail": "transacções COMMITTED=36, pendentes=0, regiões inconsistentes=[]"
+    },
+    {
+      "scenario": "S8a Nó recuperado sincronizou (in_sync, outbox vazio)",
+      "passed": true,
+      "detail": "ops sincronizadas=55, role=standby"
+    },
+    {
+      "scenario": "Consistência (após recuperação do nó (réplicas idênticas))",
+      "passed": true,
+      "detail": "transacções COMMITTED=36, pendentes=0, regiões inconsistentes=[]"
+    },
+    {
+      "scenario": "S9 Falha simulada (injecção) em AF → failover e pagamento AF→AS concluído",
+      "passed": true,
+      "detail": "node-af-2 falhou; líder=node-af-1; MT 1,000.00→¥112.68; débito servido por node-af-1"
+    },
+    {
+      "scenario": "Consistência (após heal de AF)",
+      "passed": true,
+      "detail": "transacções COMMITTED=37, pendentes=0, regiões inconsistentes=[]"
+    },
+    {
+      "scenario": "S10 Região AS totalmente em baixo → pagamento recusado sem mexer em saldos",
+      "passed": true,
+      "detail": "região AS sem nós disponíveis; nada foi movimentado"
+    },
+    {
+      "scenario": "S10b Região AS recuperada aceita pagamentos",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "scenario": "Consistência (final)",
+      "passed": true,
+      "detail": "transacções COMMITTED=38, pendentes=0, regiões inconsistentes=[]"
+    },
+    {
+      "scenario": "S11 Módulo bancário legado (Java) registou notificações JSON/XML",
+      "passed": true,
+      "detail": "58 registos"
+    }
+  ]
+}

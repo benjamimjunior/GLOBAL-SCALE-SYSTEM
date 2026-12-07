@@ -1,0 +1,302 @@
+# GERADO por scripts/gen_compose.py — não editar à mão.
+name: global-scale-system
+
+x-app: &app
+  build: {context: ., dockerfile: docker/Dockerfile}
+  privileged: true
+  restart: unless-stopped
+  dns: [172.28.0.2]
+  volumes: ["./certs:/certs:ro"]
+
+x-pg: &pg
+  image: postgres:16
+  restart: unless-stopped
+  dns: [172.28.0.2]
+  entrypoint: ["bash", "/postgres-entrypoint.sh"]
+  healthcheck: {test: ["CMD-SHELL", "pg_isready -U gss -d gss"], interval: 5s, timeout: 3s, retries: 25}
+
+services:
+  dns:
+    image: alpine:3.20
+    container_name: gss-dns
+    cap_add: [NET_ADMIN]
+    command: ["sh", "-c", "apk add --no-cache dnsmasq >/dev/null && exec dnsmasq -k --no-resolv --server=127.0.0.11 --address=/dns.gss.local/172.28.0.2 --address=/nfs.gss.local/172.28.0.3 --address=/legacy-bank.gss.local/172.28.0.4 --address=/coordinator.gss.local/172.28.0.5 --address=/postgres-coord.gss.local/172.28.0.6 --address=/node-eu-1.gss.local/172.28.0.10 --address=/postgres-eu-1.gss.local/172.28.0.30 --address=/node-eu-2.gss.local/172.28.0.11 --address=/postgres-eu-2.gss.local/172.28.0.31 --address=/node-am-1.gss.local/172.28.0.12 --address=/postgres-am-1.gss.local/172.28.0.32 --address=/node-am-2.gss.local/172.28.0.13 --address=/postgres-am-2.gss.local/172.28.0.33 --address=/node-af-1.gss.local/172.28.0.14 --address=/postgres-af-1.gss.local/172.28.0.34 --address=/node-af-2.gss.local/172.28.0.15 --address=/postgres-af-2.gss.local/172.28.0.35 --address=/node-as-1.gss.local/172.28.0.16 --address=/postgres-as-1.gss.local/172.28.0.36 --address=/node-as-2.gss.local/172.28.0.17 --address=/postgres-as-2.gss.local/172.28.0.37"]
+    restart: unless-stopped
+    networks: {gss: {ipv4_address: 172.28.0.2}}
+
+  nfs:
+    image: itsthenetwork/nfs-server-alpine:12
+    container_name: gss-nfs
+    privileged: true
+    environment: {SHARED_DIRECTORY: /data}
+    volumes: ["nfs-data:/data"]
+    restart: unless-stopped
+    networks: {gss: {ipv4_address: 172.28.0.3}}
+
+  legacy-bank:
+    build: {context: ./legacy-bank}
+    container_name: gss-legacy-bank
+    dns: [172.28.0.2]
+    environment: {LEGACY_PORT: "8443", LEGACY_P12: /certs/legacy-bank.p12, LEGACY_P12_PASSWORD: gss-lab, LEGACY_DATA: /var/lib/legacy/transfers.log}
+    volumes: ["./certs:/certs:ro", "legacy-data:/var/lib/legacy"]
+    ports: ["8110:8443"]
+    restart: unless-stopped
+    networks: {gss: {ipv4_address: 172.28.0.4}}
+
+  postgres-coord:
+    <<: *pg
+    container_name: gss-postgres-coord
+    environment: {POSTGRES_USER: gss, POSTGRES_PASSWORD: gss-lab-2026, POSTGRES_DB: gss, PG_CERT: postgres-coord}
+    volumes: ["./certs:/certs:ro", "./docker/pg_hba.conf:/etc/gss/pg_hba.conf:ro", "./docker/postgres-entrypoint.sh:/postgres-entrypoint.sh:ro", "vol-postgres-coord:/var/lib/postgresql/data"]
+    ports: ["5435:5432"]
+    networks: {gss: {ipv4_address: 172.28.0.6}}
+
+  postgres-eu-1:
+    <<: *pg
+    container_name: gss-postgres-eu-1
+    environment: {POSTGRES_USER: gss, POSTGRES_PASSWORD: gss-lab-2026, POSTGRES_DB: gss, PG_CERT: postgres-eu-1}
+    volumes: ["./certs:/certs:ro", "./docker/pg_hba.conf:/etc/gss/pg_hba.conf:ro", "./docker/postgres-entrypoint.sh:/postgres-entrypoint.sh:ro", "vol-postgres-eu-1:/var/lib/postgresql/data"]
+    networks: {gss: {ipv4_address: 172.28.0.30}}
+
+  node-eu-1:
+    <<: *app
+    container_name: gss-node-eu-1
+    environment:
+      GSS_ROLE: node
+      NODE_ID: node-eu-1
+      HTTPS_PORT: "8443"
+      DATABASE_URL: postgresql://gss:gss-lab-2026@postgres-eu-1.gss.local:5432/gss?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      JWT_SECRET: ${JWT_SECRET:-lab-only-jwt-secret-change-me}
+      CERT_FILE: /certs/node-eu-1.crt
+      KEY_FILE: /certs/node-eu-1.key
+      CA_FILE: /certs/ca.crt
+      DFS_PATH: /mnt/dfs
+      NFS_MOUNT: "1"
+      NFS_SERVER: nfs.gss.local
+    depends_on: {postgres-eu-1: {condition: service_healthy}, nfs: {condition: service_started}, dns: {condition: service_started}}
+    ports: ["8101:8443"]
+    networks: {gss: {ipv4_address: 172.28.0.10}}
+
+  postgres-eu-2:
+    <<: *pg
+    container_name: gss-postgres-eu-2
+    environment: {POSTGRES_USER: gss, POSTGRES_PASSWORD: gss-lab-2026, POSTGRES_DB: gss, PG_CERT: postgres-eu-2}
+    volumes: ["./certs:/certs:ro", "./docker/pg_hba.conf:/etc/gss/pg_hba.conf:ro", "./docker/postgres-entrypoint.sh:/postgres-entrypoint.sh:ro", "vol-postgres-eu-2:/var/lib/postgresql/data"]
+    networks: {gss: {ipv4_address: 172.28.0.31}}
+
+  node-eu-2:
+    <<: *app
+    container_name: gss-node-eu-2
+    environment:
+      GSS_ROLE: node
+      NODE_ID: node-eu-2
+      HTTPS_PORT: "8443"
+      DATABASE_URL: postgresql://gss:gss-lab-2026@postgres-eu-2.gss.local:5432/gss?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      JWT_SECRET: ${JWT_SECRET:-lab-only-jwt-secret-change-me}
+      CERT_FILE: /certs/node-eu-2.crt
+      KEY_FILE: /certs/node-eu-2.key
+      CA_FILE: /certs/ca.crt
+      DFS_PATH: /mnt/dfs
+      NFS_MOUNT: "1"
+      NFS_SERVER: nfs.gss.local
+    depends_on: {postgres-eu-2: {condition: service_healthy}, nfs: {condition: service_started}, dns: {condition: service_started}}
+    ports: ["8102:8443"]
+    networks: {gss: {ipv4_address: 172.28.0.11}}
+
+  postgres-am-1:
+    <<: *pg
+    container_name: gss-postgres-am-1
+    environment: {POSTGRES_USER: gss, POSTGRES_PASSWORD: gss-lab-2026, POSTGRES_DB: gss, PG_CERT: postgres-am-1}
+    volumes: ["./certs:/certs:ro", "./docker/pg_hba.conf:/etc/gss/pg_hba.conf:ro", "./docker/postgres-entrypoint.sh:/postgres-entrypoint.sh:ro", "vol-postgres-am-1:/var/lib/postgresql/data"]
+    networks: {gss: {ipv4_address: 172.28.0.32}}
+
+  node-am-1:
+    <<: *app
+    container_name: gss-node-am-1
+    environment:
+      GSS_ROLE: node
+      NODE_ID: node-am-1
+      HTTPS_PORT: "8443"
+      DATABASE_URL: postgresql://gss:gss-lab-2026@postgres-am-1.gss.local:5432/gss?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      JWT_SECRET: ${JWT_SECRET:-lab-only-jwt-secret-change-me}
+      CERT_FILE: /certs/node-am-1.crt
+      KEY_FILE: /certs/node-am-1.key
+      CA_FILE: /certs/ca.crt
+      DFS_PATH: /mnt/dfs
+      NFS_MOUNT: "1"
+      NFS_SERVER: nfs.gss.local
+    depends_on: {postgres-am-1: {condition: service_healthy}, nfs: {condition: service_started}, dns: {condition: service_started}}
+    ports: ["8103:8443"]
+    networks: {gss: {ipv4_address: 172.28.0.12}}
+
+  postgres-am-2:
+    <<: *pg
+    container_name: gss-postgres-am-2
+    environment: {POSTGRES_USER: gss, POSTGRES_PASSWORD: gss-lab-2026, POSTGRES_DB: gss, PG_CERT: postgres-am-2}
+    volumes: ["./certs:/certs:ro", "./docker/pg_hba.conf:/etc/gss/pg_hba.conf:ro", "./docker/postgres-entrypoint.sh:/postgres-entrypoint.sh:ro", "vol-postgres-am-2:/var/lib/postgresql/data"]
+    networks: {gss: {ipv4_address: 172.28.0.33}}
+
+  node-am-2:
+    <<: *app
+    container_name: gss-node-am-2
+    environment:
+      GSS_ROLE: node
+      NODE_ID: node-am-2
+      HTTPS_PORT: "8443"
+      DATABASE_URL: postgresql://gss:gss-lab-2026@postgres-am-2.gss.local:5432/gss?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      JWT_SECRET: ${JWT_SECRET:-lab-only-jwt-secret-change-me}
+      CERT_FILE: /certs/node-am-2.crt
+      KEY_FILE: /certs/node-am-2.key
+      CA_FILE: /certs/ca.crt
+      DFS_PATH: /mnt/dfs
+      NFS_MOUNT: "1"
+      NFS_SERVER: nfs.gss.local
+    depends_on: {postgres-am-2: {condition: service_healthy}, nfs: {condition: service_started}, dns: {condition: service_started}}
+    ports: ["8104:8443"]
+    networks: {gss: {ipv4_address: 172.28.0.13}}
+
+  postgres-af-1:
+    <<: *pg
+    container_name: gss-postgres-af-1
+    environment: {POSTGRES_USER: gss, POSTGRES_PASSWORD: gss-lab-2026, POSTGRES_DB: gss, PG_CERT: postgres-af-1}
+    volumes: ["./certs:/certs:ro", "./docker/pg_hba.conf:/etc/gss/pg_hba.conf:ro", "./docker/postgres-entrypoint.sh:/postgres-entrypoint.sh:ro", "vol-postgres-af-1:/var/lib/postgresql/data"]
+    networks: {gss: {ipv4_address: 172.28.0.34}}
+
+  node-af-1:
+    <<: *app
+    container_name: gss-node-af-1
+    environment:
+      GSS_ROLE: node
+      NODE_ID: node-af-1
+      HTTPS_PORT: "8443"
+      DATABASE_URL: postgresql://gss:gss-lab-2026@postgres-af-1.gss.local:5432/gss?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      JWT_SECRET: ${JWT_SECRET:-lab-only-jwt-secret-change-me}
+      CERT_FILE: /certs/node-af-1.crt
+      KEY_FILE: /certs/node-af-1.key
+      CA_FILE: /certs/ca.crt
+      DFS_PATH: /mnt/dfs
+      NFS_MOUNT: "1"
+      NFS_SERVER: nfs.gss.local
+    depends_on: {postgres-af-1: {condition: service_healthy}, nfs: {condition: service_started}, dns: {condition: service_started}}
+    ports: ["8105:8443"]
+    networks: {gss: {ipv4_address: 172.28.0.14}}
+
+  postgres-af-2:
+    <<: *pg
+    container_name: gss-postgres-af-2
+    environment: {POSTGRES_USER: gss, POSTGRES_PASSWORD: gss-lab-2026, POSTGRES_DB: gss, PG_CERT: postgres-af-2}
+    volumes: ["./certs:/certs:ro", "./docker/pg_hba.conf:/etc/gss/pg_hba.conf:ro", "./docker/postgres-entrypoint.sh:/postgres-entrypoint.sh:ro", "vol-postgres-af-2:/var/lib/postgresql/data"]
+    networks: {gss: {ipv4_address: 172.28.0.35}}
+
+  node-af-2:
+    <<: *app
+    container_name: gss-node-af-2
+    environment:
+      GSS_ROLE: node
+      NODE_ID: node-af-2
+      HTTPS_PORT: "8443"
+      DATABASE_URL: postgresql://gss:gss-lab-2026@postgres-af-2.gss.local:5432/gss?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      JWT_SECRET: ${JWT_SECRET:-lab-only-jwt-secret-change-me}
+      CERT_FILE: /certs/node-af-2.crt
+      KEY_FILE: /certs/node-af-2.key
+      CA_FILE: /certs/ca.crt
+      DFS_PATH: /mnt/dfs
+      NFS_MOUNT: "1"
+      NFS_SERVER: nfs.gss.local
+    depends_on: {postgres-af-2: {condition: service_healthy}, nfs: {condition: service_started}, dns: {condition: service_started}}
+    ports: ["8106:8443"]
+    networks: {gss: {ipv4_address: 172.28.0.15}}
+
+  postgres-as-1:
+    <<: *pg
+    container_name: gss-postgres-as-1
+    environment: {POSTGRES_USER: gss, POSTGRES_PASSWORD: gss-lab-2026, POSTGRES_DB: gss, PG_CERT: postgres-as-1}
+    volumes: ["./certs:/certs:ro", "./docker/pg_hba.conf:/etc/gss/pg_hba.conf:ro", "./docker/postgres-entrypoint.sh:/postgres-entrypoint.sh:ro", "vol-postgres-as-1:/var/lib/postgresql/data"]
+    networks: {gss: {ipv4_address: 172.28.0.36}}
+
+  node-as-1:
+    <<: *app
+    container_name: gss-node-as-1
+    environment:
+      GSS_ROLE: node
+      NODE_ID: node-as-1
+      HTTPS_PORT: "8443"
+      DATABASE_URL: postgresql://gss:gss-lab-2026@postgres-as-1.gss.local:5432/gss?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      JWT_SECRET: ${JWT_SECRET:-lab-only-jwt-secret-change-me}
+      CERT_FILE: /certs/node-as-1.crt
+      KEY_FILE: /certs/node-as-1.key
+      CA_FILE: /certs/ca.crt
+      DFS_PATH: /mnt/dfs
+      NFS_MOUNT: "1"
+      NFS_SERVER: nfs.gss.local
+    depends_on: {postgres-as-1: {condition: service_healthy}, nfs: {condition: service_started}, dns: {condition: service_started}}
+    ports: ["8107:8443"]
+    networks: {gss: {ipv4_address: 172.28.0.16}}
+
+  postgres-as-2:
+    <<: *pg
+    container_name: gss-postgres-as-2
+    environment: {POSTGRES_USER: gss, POSTGRES_PASSWORD: gss-lab-2026, POSTGRES_DB: gss, PG_CERT: postgres-as-2}
+    volumes: ["./certs:/certs:ro", "./docker/pg_hba.conf:/etc/gss/pg_hba.conf:ro", "./docker/postgres-entrypoint.sh:/postgres-entrypoint.sh:ro", "vol-postgres-as-2:/var/lib/postgresql/data"]
+    networks: {gss: {ipv4_address: 172.28.0.37}}
+
+  node-as-2:
+    <<: *app
+    container_name: gss-node-as-2
+    environment:
+      GSS_ROLE: node
+      NODE_ID: node-as-2
+      HTTPS_PORT: "8443"
+      DATABASE_URL: postgresql://gss:gss-lab-2026@postgres-as-2.gss.local:5432/gss?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      JWT_SECRET: ${JWT_SECRET:-lab-only-jwt-secret-change-me}
+      CERT_FILE: /certs/node-as-2.crt
+      KEY_FILE: /certs/node-as-2.key
+      CA_FILE: /certs/ca.crt
+      DFS_PATH: /mnt/dfs
+      NFS_MOUNT: "1"
+      NFS_SERVER: nfs.gss.local
+    depends_on: {postgres-as-2: {condition: service_healthy}, nfs: {condition: service_started}, dns: {condition: service_started}}
+    ports: ["8108:8443"]
+    networks: {gss: {ipv4_address: 172.28.0.17}}
+
+  coordinator:
+    <<: *app
+    container_name: gss-coordinator
+    volumes: ["./certs:/certs:ro", "/var/run/docker.sock:/var/run/docker.sock"]
+    environment:
+      GSS_ROLE: coordinator
+      HTTP_PORT: "8080"
+      HTTPS_PORT: "8443"
+      DATABASE_URL: postgresql://gss:gss-lab-2026@postgres-coord.gss.local:5432/gss?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      JWT_SECRET: ${JWT_SECRET:-lab-only-jwt-secret-change-me}
+      CERT_FILE: /certs/coordinator.crt
+      KEY_FILE: /certs/coordinator.key
+      CA_FILE: /certs/ca.crt
+      DFS_PATH: /mnt/dfs
+      LEGACY_URL: https://legacy-bank.gss.local:8443
+      CONTROL_MODE: docker
+      CONTAINER_PREFIX: gss-
+      NFS_MOUNT: "1"
+      NFS_SERVER: nfs.gss.local
+    depends_on: {postgres-coord: {condition: service_healthy}, nfs: {condition: service_started}, dns: {condition: service_started}, legacy-bank: {condition: service_started}}
+    ports: ["8080:8080", "8443:8443"]
+    healthcheck: {test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"], interval: 8s, timeout: 4s, retries: 20, start_period: 25s}
+    networks: {gss: {ipv4_address: 172.28.0.5}}
+
+networks:
+  gss:
+    driver: bridge
+    ipam: {config: [{subnet: 172.28.0.0/24}]}
+
+volumes:
+  nfs-data:
+  legacy-data:
+  vol-postgres-coord:
+  vol-postgres-eu-1:
+  vol-postgres-eu-2:
+  vol-postgres-am-1:
+  vol-postgres-am-2:
+  vol-postgres-af-1:
+  vol-postgres-af-2:
+  vol-postgres-as-1:
+  vol-postgres-as-2:
